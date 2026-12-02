@@ -25,16 +25,17 @@ async def status_endpoint():
             "openrouter": "online" if OPENROUTER_AVAILABLE else "offline",
             "huggingface": "online" if HUGGINGFACE_AVAILABLE else "offline",
             "mongodb": "online" if _db is not None else "offline",
-            "mongodb_error": MONGODB_ERROR,
+            "mongodb_error": "connection_unavailable" if (_db is None and MONGODB_ERROR) else None,
         }
     except Exception as e:
+        safe_print(f"[ERROR] /api/status failed: {e}")
         return {
             "local": "offline",
             "cloud": "offline",
             "crew": "offline",
             "openrouter": "offline",
             "huggingface": "offline",
-            "error": str(e)
+            "error": "status_check_failed"
         }
 
 @router.post("/chat", response_model=ChatResponse)
@@ -102,8 +103,9 @@ async def chat_endpoint(request: ChatRequest):
             image_files=image_files
         )
     except Exception as e:
-        response_text = f"Cortex processing error: {e}"
-        thinking = [{"step": "[ERROR]", "detail": str(e)}]
+        safe_print(f"[ERROR] Cortex processing failed: {e}")
+        response_text = "Cortex processing error. Please check server logs or retry."
+        thinking = [{"step": "[ERROR]", "detail": "Internal processing error"}]
 
     duration = round(time.time() - start_time, 2)
 

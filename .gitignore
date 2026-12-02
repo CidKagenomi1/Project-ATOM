@@ -44,3 +44,4 @@ Thumbs.db
 
 # Temporary / Scratch docs
 temporary.md
+*.resolved

@@ -77,13 +77,13 @@ async def fetch_bulletin(
             ]
         }
     
-    headers = {"User-Agent": "ATOM-System/1.0"}
+    headers = {"User-Agent": "ATOM-System/1.0", "X-Api-Key": news_api_key}
     try:
         if is_national:
             crime_negatives = "-pembunuhan -narkoba -curanmor -pencurian -begal -mutilasi -tawuran"
             if q and q.strip():
                 safe_q = requests.utils.quote(f"({q.strip()}) {crime_negatives}")
-                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_q}&language=id&sortBy=publishedAt&apiKey={news_api_key}"
+                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_q}&language=id&sortBy=publishedAt"
             else:
                 id_cat_queries = {
                     "general": f"(indonesia OR nasional OR pembangunan OR ikn OR presiden OR masyarakat OR infrastruktur) {crime_negatives}",
@@ -95,11 +95,11 @@ async def fetch_bulletin(
                 cat_key = (category or "general").lower()
                 cat_query = id_cat_queries.get(cat_key, id_cat_queries["general"])
                 safe_cat_q = requests.utils.quote(cat_query)
-                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_cat_q}&language=id&sortBy=publishedAt&apiKey={news_api_key}"
+                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_cat_q}&language=id&sortBy=publishedAt"
         else:
             if q and q.strip():
                 safe_q = requests.utils.quote(q.strip())
-                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_q}&sortBy=publishedAt&language=en&apiKey={news_api_key}"
+                newsapi_url = f"https://newsapi.org/v2/everything?q={safe_q}&sortBy=publishedAt&language=en"
             else:
                 intl_cat_queries = {
                     "technology": "technology OR 'artificial intelligence' OR software OR computing OR gadget",
@@ -112,19 +112,25 @@ async def fetch_bulletin(
                 cat_key = (category or "technology").lower()
                 if cat_key in intl_cat_queries:
                     safe_cat_q = requests.utils.quote(intl_cat_queries[cat_key])
-                    newsapi_url = f"https://newsapi.org/v2/everything?q={safe_cat_q}&sortBy=publishedAt&language=en&apiKey={news_api_key}"
+                    newsapi_url = f"https://newsapi.org/v2/everything?q={safe_cat_q}&sortBy=publishedAt&language=en"
                 else:
-                    newsapi_url = f"https://newsapi.org/v2/top-headlines?category=technology&language=en&apiKey={news_api_key}"
+                    newsapi_url = "https://newsapi.org/v2/top-headlines?category=technology&language=en"
             
         response = requests.get(newsapi_url, headers=headers, timeout=10)
         
         # Fallback to GNews if NewsAPI fails
         if response.status_code != 200:
-            lang_param = "lang=id&country=id&" if is_national else "lang=en&"
-            query_param = f"&q={requests.utils.quote(q.strip())}" if (q and q.strip()) else ""
-            cat_param = f"category={category}&" if (category and not q) else ""
-            gnews_url = f"https://gnews.io/api/v4/top-headlines?{cat_param}{lang_param}{query_param}&apikey={news_api_key}"
-            response = requests.get(gnews_url, timeout=10)
+            gnews_params = {
+                "apikey": news_api_key,
+                "lang": "id" if is_national else "en",
+            }
+            if is_national:
+                gnews_params["country"] = "id"
+            if q and q.strip():
+                gnews_params["q"] = q.strip()
+            elif category:
+                gnews_params["category"] = category
+            response = requests.get("https://gnews.io/api/v4/top-headlines", params=gnews_params, timeout=10)
 
         if response.status_code == 200:
             data = response.json()
@@ -162,9 +168,12 @@ async def fetch_bulletin(
                 })
             return {"status": "success", "scope": "national" if is_national else "international", "articles": articles}
         else:
-            return {"status": "error", "message": f"API Error: {response.text}"}
+            safe_print(f"[WARN] Bulletin upstream HTTP {response.status_code}")
+            return {"status": "error", "message": f"Failed to fetch news from provider (HTTP {response.status_code})."}
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        sanitized_err = str(e).replace(news_api_key, "[REDACTED]") if news_api_key else str(e)
+        safe_print(f"[ERROR] Bulletin fetch failed: {sanitized_err}")
+        return {"status": "error", "message": "Failed to fetch bulletin news. Please try again later."}
 
 @router.get("/bulletin/marked")
 async def get_marked_bulletin():
